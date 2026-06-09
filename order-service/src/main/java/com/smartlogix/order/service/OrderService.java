@@ -100,6 +100,34 @@ public class OrderService {
                 .orElseThrow(() -> new OrderNotFoundException("No existe la orden " + orderNumber));
         return toResponse(order);
     }
+    public OrderResponse updateOrder(String orderNumber, CreateOrderRequest request) {
+        PurchaseOrder order = repository.findByOrderNumber(orderNumber)
+                .orElseThrow(() -> new OrderNotFoundException("No existe pedido: " + orderNumber));
+    
+        order.setCustomerName(request.customerName().trim());
+        order.setCustomerEmail(request.customerEmail().trim().toLowerCase());
+        order.setShippingAddress(request.shippingAddress().trim());
+        order.setTotalAmount(calculateTotal(request.lines()));
+    
+        order.getLines().clear();
+    
+        for (OrderLineRequest lineRequest : request.lines()) {
+            OrderLine line = new OrderLine();
+            line.setSku(lineRequest.sku().trim().toUpperCase());
+            line.setQuantity(lineRequest.quantity());
+            line.setUnitPrice(lineRequest.unitPrice());
+            order.addLine(line);
+        }
+    
+        return toResponse(repository.save(order));
+}
+
+public void deleteOrder(String orderNumber) {
+    PurchaseOrder order = repository.findByOrderNumber(orderNumber)
+            .orElseThrow(() -> new OrderNotFoundException("No existe pedido: " + orderNumber));
+
+    repository.delete(order);
+}
 
     private PurchaseOrder buildOrder(CreateOrderRequest request) {
         PurchaseOrder order = new PurchaseOrder();

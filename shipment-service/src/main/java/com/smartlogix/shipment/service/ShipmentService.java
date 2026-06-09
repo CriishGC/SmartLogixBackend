@@ -70,6 +70,23 @@ public class ShipmentService {
         shipment.setStatus(status);
         return toResponse(repository.save(shipment));
     }
+    public ShipmentResponse updateShipment(String trackingCode, CreateShipmentRequest request) {
+    Shipment shipment = repository.findByTrackingCode(trackingCode)
+            .orElseThrow(() -> new ShipmentNotFoundException("No existe envío: " + trackingCode));
+
+    shipment.setOrderNumber(request.orderNumber());
+    shipment.setDestinationAddress(request.destinationAddress());
+    shipment.setTotalUnits(request.totalUnits());
+
+    return toResponse(repository.save(shipment));
+}
+
+public void deleteShipment(String trackingCode) {
+    Shipment shipment = repository.findByTrackingCode(trackingCode)
+            .orElseThrow(() -> new ShipmentNotFoundException("No existe envío: " + trackingCode));
+
+    repository.delete(shipment);
+}
 
     private ShipmentResponse toResponse(Shipment shipment) {
         return new ShipmentResponse(
@@ -81,5 +98,5 @@ public class ShipmentService {
                 shipment.getStatus(),
                 shipment.getCreatedAt()
         );
-    }
+}
 }

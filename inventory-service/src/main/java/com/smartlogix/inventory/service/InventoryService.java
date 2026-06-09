@@ -107,6 +107,28 @@ public class InventoryService {
         item.setReservedQuantity(item.getReservedQuantity() - quantity);
         return toResponse(repository.save(item));
     }
+    public InventoryItemResponse updateItem(String sku, CreateInventoryItemRequest request) {
+    InventoryItem item = loadBySku(sku);
+
+    item.setProductName(request.productName().trim());
+    item.setWarehouseCode(request.warehouseCode().trim().toUpperCase());
+    item.setAvailableQuantity(request.initialQuantity());
+    item.setReorderLevel(request.reorderLevel());
+
+    return toResponse(repository.save(item));
+}
+
+public void deleteItem(String sku) {
+    InventoryItem item = loadBySku(sku);
+
+    if (item.getReservedQuantity() > 0) {
+        throw new InventoryOperationException(
+                "No se puede eliminar el producto porque tiene stock reservado."
+        );
+    }
+
+    repository.delete(item);
+}
 
     private InventoryItem loadBySku(String sku) {
         return repository.findBySku(sku.trim().toUpperCase())
