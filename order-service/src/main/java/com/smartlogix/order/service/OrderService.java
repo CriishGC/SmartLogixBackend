@@ -28,60 +28,91 @@ public class OrderService {
     private final PurchaseOrderRepository repository;
     private final InventoryClient inventoryClient;
     private final ShipmentClient shipmentClient;
+    private final PointsService pointsService;
 
     public OrderService(
             PurchaseOrderRepository repository,
             InventoryClient inventoryClient,
-            ShipmentClient shipmentClient
+            ShipmentClient shipmentClient,
+            PointsService pointsService
     ) {
         this.repository = repository;
         this.inventoryClient = inventoryClient;
         this.shipmentClient = shipmentClient;
+        this.pointsService = pointsService;
     }
 
-    public OrderResponse createOrder(CreateOrderRequest request) {
+    public OrderResponse createOrder(CreateOrderRequest request, String username) {
         PurchaseOrder order = buildOrder(request);
+        String customerAccount = request.customerUsername().trim().toLowerCase();
+
+        order.setCustomerUsername(customerAccount);
+        pointsService.getOrCreateAccount(customerAccount);
+
         repository.save(order);
 
         for (OrderLine line : order.getLines()) {
-            InventoryAvailabilityResponse availability = inventoryClient.checkAvailability(line.getSku(), line.getQuantity());
+            InventoryAvailabilityResponse availability = inventoryClient.checkAvailability(
+                    line.getSku(),
+                    line.getQuantity()
+            );
+
             if (availability == null || !availability.available()) {
                 order.setStatus(OrderStatus.REJECTED);
-                order.setRejectionReason("Stock insuficiente para SKU " + line.getSku());
+                order.setRejectionReason("Inventario no disponible para el producto " + line.getSku());
                 repository.save(order);
                 return toResponse(order);
             }
         }
 
         List<OrderLine> reservedLines = new ArrayList<>();
+
         for (OrderLine line : order.getLines()) {
             try {
                 inventoryClient.reserve(line.getSku(), line.getQuantity());
                 reservedLines.add(line);
             } catch (InventoryClientException ex) {
                 releaseReservedLines(reservedLines);
+
                 order.setStatus(OrderStatus.REJECTED);
                 order.setRejectionReason("No fue posible reservar inventario. " + ex.getMessage());
                 repository.save(order);
+
                 return toResponse(order);
             }
         }
 
         order.setStatus(OrderStatus.APPROVED);
 
+        int earnedPoints = pointsService.addPointsForOrder(
+                customerAccount,
+                order.getOrderNumber(),
+                order.getTotalAmount()
+        );
+        
+        order.setPointsEarned(earnedPoints);
+
         ShipmentResponse shipmentResponse = shipmentClient.requestShipment(
-                new ShipmentRequest(order.getOrderNumber(), order.getShippingAddress(), totalUnits(order))
+                new ShipmentRequest(
+                        order.getOrderNumber(),
+                        order.getShippingAddress(),
+                        totalUnits(order)
+                )
         );
 
         if (shipmentResponse == null || shipmentResponse.trackingCode() == null) {
-            order.setStatus(OrderStatus.FAILED);
-            order.setRejectionReason("Servicio de envios no disponible. Asignacion manual requerida.");
+            order.setStatus(OrderStatus.SHIPMENT_REQUESTED);
+            order.setRejectionReason("Envio pendiente. Asignacion manual requerida.");
             repository.save(order);
             return toResponse(order);
-        }
+}
 
         order.setStatus(OrderStatus.SHIPMENT_REQUESTED);
         order.setTrackingCode(shipmentResponse.trackingCode());
+
+
+        order.setPointsEarned(earnedPoints);
+
         repository.save(order);
 
         return toResponse(order);
@@ -98,19 +129,21 @@ public class OrderService {
     public OrderResponse getOrderByNumber(String orderNumber) {
         PurchaseOrder order = repository.findByOrderNumber(orderNumber)
                 .orElseThrow(() -> new OrderNotFoundException("No existe la orden " + orderNumber));
+
         return toResponse(order);
     }
+
     public OrderResponse updateOrder(String orderNumber, CreateOrderRequest request) {
         PurchaseOrder order = repository.findByOrderNumber(orderNumber)
                 .orElseThrow(() -> new OrderNotFoundException("No existe pedido: " + orderNumber));
-    
+
         order.setCustomerName(request.customerName().trim());
         order.setCustomerEmail(request.customerEmail().trim().toLowerCase());
         order.setShippingAddress(request.shippingAddress().trim());
         order.setTotalAmount(calculateTotal(request.lines()));
-    
+
         order.getLines().clear();
-    
+
         for (OrderLineRequest lineRequest : request.lines()) {
             OrderLine line = new OrderLine();
             line.setSku(lineRequest.sku().trim().toUpperCase());
@@ -118,19 +151,34 @@ public class OrderService {
             line.setUnitPrice(lineRequest.unitPrice());
             order.addLine(line);
         }
-    
-        return toResponse(repository.save(order));
-}
 
-public void deleteOrder(String orderNumber) {
-    PurchaseOrder order = repository.findByOrderNumber(orderNumber)
+        return toResponse(repository.save(order));
+    }
+    public OrderResponse updateShipmentInfo(String orderNumber, String trackingCode, String shipmentStatus) {
+    PurchaseOrder order = repository.findByOrderNumber(orderNumber.trim().toUpperCase())
             .orElseThrow(() -> new OrderNotFoundException("No existe pedido: " + orderNumber));
 
-    repository.delete(order);
-}
+        order.setTrackingCode(trackingCode.trim().toUpperCase());
+        order.setRejectionReason(null);
+        
+        if ("DELIVERED".equals(shipmentStatus)) {
+            order.setStatus(OrderStatus.APPROVED);
+        } else {
+            order.setStatus(OrderStatus.SHIPMENT_REQUESTED);
+        }
+    
+            return toResponse(repository.save(order));
+    }
+    public void deleteOrder(String orderNumber) {
+        PurchaseOrder order = repository.findByOrderNumber(orderNumber)
+                .orElseThrow(() -> new OrderNotFoundException("No existe pedido: " + orderNumber));
+
+        repository.delete(order);
+    }
 
     private PurchaseOrder buildOrder(CreateOrderRequest request) {
         PurchaseOrder order = new PurchaseOrder();
+
         order.setCustomerName(request.customerName().trim());
         order.setCustomerEmail(request.customerEmail().trim().toLowerCase());
         order.setShippingAddress(request.shippingAddress().trim());
@@ -139,9 +187,11 @@ public void deleteOrder(String orderNumber) {
 
         for (OrderLineRequest lineRequest : request.lines()) {
             OrderLine line = new OrderLine();
+
             line.setSku(lineRequest.sku().trim().toUpperCase());
             line.setQuantity(lineRequest.quantity());
             line.setUnitPrice(lineRequest.unitPrice());
+
             order.addLine(line);
         }
 
@@ -155,7 +205,9 @@ public void deleteOrder(String orderNumber) {
     }
 
     private int totalUnits(PurchaseOrder order) {
-        return order.getLines().stream().mapToInt(OrderLine::getQuantity).sum();
+        return order.getLines().stream()
+                .mapToInt(OrderLine::getQuantity)
+                .sum();
     }
 
     private void releaseReservedLines(List<OrderLine> reservedLines) {
@@ -178,14 +230,16 @@ public void deleteOrder(String orderNumber) {
                 ))
                 .toList();
 
-        return new OrderResponse(
-                order.getOrderNumber(),
-                order.getStatus(),
-                order.getTotalAmount(),
-                order.getTrackingCode(),
-                order.getRejectionReason(),
-                order.getCreatedAt(),
-                lines
-        );
+return new OrderResponse(
+        order.getOrderNumber(),
+        order.getStatus(),
+        order.getTotalAmount(),
+        order.getTrackingCode(),
+        order.getRejectionReason(),
+        order.getCreatedAt(),
+        order.getPointsEarned(),
+        order.getShippingAddress(),
+        lines
+);
     }
 }

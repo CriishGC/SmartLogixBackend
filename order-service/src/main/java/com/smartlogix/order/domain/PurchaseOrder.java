@@ -54,6 +54,12 @@ public class PurchaseOrder {
     @Column(nullable = false)
     private OffsetDateTime createdAt;
 
+    @Column(nullable = false, length = 80)
+    private String customerUsername;
+
+    @Column(nullable = false)
+    private int pointsEarned = 0;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
     private List<OrderLine> lines = new ArrayList<>();
 
@@ -140,5 +146,20 @@ public class PurchaseOrder {
     public void addLine(OrderLine line) {
         line.setOrder(this);
         this.lines.add(line);
+    }
+    public String getCustomerUsername() {
+    return customerUsername;
+    }
+
+    public void setCustomerUsername(String customerUsername) {
+        this.customerUsername = customerUsername;
+    }
+
+    public int getPointsEarned() {
+        return pointsEarned;
+    }
+
+    public void setPointsEarned(int pointsEarned) {
+        this.pointsEarned = pointsEarned;
     }
 }

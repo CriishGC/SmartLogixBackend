@@ -50,48 +50,54 @@ public class ShipmentController {
             @RequestParam ShipmentStatus value) {
         return shipmentService.updateStatus(trackingCode, value);
     }
-@PutMapping("/{trackingCode}")
-public ResponseEntity<?> updateShipment(
-        @PathVariable String trackingCode,
-        @RequestBody CreateShipmentRequest request) {
-
-    try {
-        System.out.println("=== CONTROLLER UPDATE ===");
-        System.out.println("Tracking: " + trackingCode);
-        System.out.println("Request: " + request);
-
-        ShipmentResponse response = shipmentService.updateShipment(trackingCode, request);
-
-        return ResponseEntity.ok(response);
-
-    } catch (Exception e) {
-        System.err.println("ERROR EN CONTROLLER UPDATE");
-        e.printStackTrace();
-
-        return ResponseEntity.internalServerError()
-                .body("Error al actualizar shipment: " + e.getClass().getSimpleName()
-                        + " - " + e.getMessage());
+    @PutMapping("/{trackingCode}")
+    public ResponseEntity<?> updateShipment(
+            @PathVariable String trackingCode,
+            @Valid @RequestBody CreateShipmentRequest request) {
+            
+        try {
+            System.out.println("=== CONTROLLER UPDATE ===");
+            System.out.println("Tracking: " + trackingCode);
+            System.out.println("Request: " + request);
+        
+            ShipmentResponse response = shipmentService.updateShipment(trackingCode, request);
+        
+            return ResponseEntity.ok(response);
+        
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest()
+                    .body("Datos inválidos: " + e.getMessage());
+        
+        } catch (Exception e) {
+            System.err.println("ERROR EN CONTROLLER UPDATE");
+            e.printStackTrace();
+        
+            return ResponseEntity.internalServerError()
+                    .body("Error al actualizar shipment: "
+                            + e.getClass().getSimpleName()
+                            + " - "
+                            + e.getMessage());
+        }
     }
-}
 
-@DeleteMapping("/{trackingCode}")
-public ResponseEntity<?> deleteShipment(@PathVariable String trackingCode) {
+    @DeleteMapping("/{trackingCode}")
+    public ResponseEntity<?> deleteShipment(@PathVariable String trackingCode) {
 
-    try {
-        System.out.println("=== CONTROLLER DELETE ===");
-        System.out.println("Tracking: " + trackingCode);
+        try {
+            System.out.println("=== CONTROLLER DELETE ===");
+            System.out.println("Tracking: " + trackingCode);
 
-        shipmentService.deleteShipment(trackingCode);
+            shipmentService.deleteShipment(trackingCode);
 
-        return ResponseEntity.noContent().build();
+            return ResponseEntity.noContent().build();
 
-    } catch (Exception e) {
-        System.err.println("ERROR EN CONTROLLER DELETE");
-        e.printStackTrace();
+        } catch (Exception e) {
+            System.err.println("ERROR EN CONTROLLER DELETE");
+            e.printStackTrace();
 
-        return ResponseEntity.internalServerError()
-                .body("Error al eliminar shipment: " + e.getClass().getSimpleName()
-                        + " - " + e.getMessage());
+            return ResponseEntity.internalServerError()
+                    .body("Error al eliminar shipment: " + e.getClass().getSimpleName()
+                            + " - " + e.getMessage());
+        }
     }
-}
 }

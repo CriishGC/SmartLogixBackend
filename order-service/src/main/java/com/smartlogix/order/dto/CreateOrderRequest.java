@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotEmpty;
 import java.util.List;
 
 public record CreateOrderRequest(
+        @NotBlank String customerUsername,
         @NotBlank String customerName,
         @NotBlank @Email String customerEmail,
         @NotBlank String shippingAddress,

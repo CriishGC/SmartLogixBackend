@@ -34,4 +34,9 @@ public class GlobalExceptionHandler {
 
     public record ErrorResponse(OffsetDateTime timestamp, int status, String message) {
     }
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ErrorResponse> handleBadRequest(IllegalArgumentException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ErrorResponse(OffsetDateTime.now(), HttpStatus.BAD_REQUEST.value(), ex.getMessage()));
+    }
 }

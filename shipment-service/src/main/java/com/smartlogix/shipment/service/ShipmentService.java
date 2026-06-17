@@ -70,32 +70,44 @@ public class ShipmentService {
         shipment.setStatus(status);
         return toResponse(repository.save(shipment));
     }
-public ShipmentResponse updateShipment(String trackingCode, CreateShipmentRequest request) {
-    try {
-        System.out.println("=== UPDATE SHIPMENT ===");
-        System.out.println("Tracking recibido: " + trackingCode);
-        System.out.println("Request: " + request);
+    public ShipmentResponse updateShipment(String trackingCode, CreateShipmentRequest request) {
+        try {
+            System.out.println("=== UPDATE SHIPMENT ===");
+            System.out.println("Tracking recibido: " + trackingCode);
+            System.out.println("Request recibido: " + request);
 
-        Shipment shipment = repository.findByTrackingCode(trackingCode.trim().toUpperCase())
-                .orElseThrow(() -> new ShipmentNotFoundException(
-                        "No existe envío: " + trackingCode));
+            Shipment shipment = repository.findByTrackingCode(trackingCode.trim().toUpperCase())
+                    .orElseThrow(() -> new ShipmentNotFoundException(
+                            "No existe envío: " + trackingCode));
 
-        shipment.setOrderNumber(request.orderNumber().trim().toUpperCase());
-        shipment.setDestinationAddress(request.destinationAddress().trim());
-        shipment.setTotalUnits(request.totalUnits());
+            if (request.orderNumber() == null || request.orderNumber().trim().isEmpty()) {
+                throw new IllegalArgumentException("El número de pedido no puede estar vacío");
+            }
 
-        Shipment saved = repository.save(shipment);
+            if (request.destinationAddress() == null || request.destinationAddress().trim().isEmpty()) {
+                throw new IllegalArgumentException("La dirección de destino no puede estar vacía");
+            }
+            
+            if (request.totalUnits() <= 0) {
+                throw new IllegalArgumentException("Las unidades totales deben ser mayores a 0");
+            }            
 
-        System.out.println("Shipment actualizado correctamente");
+            shipment.setOrderNumber(request.orderNumber().trim().toUpperCase());
+            shipment.setDestinationAddress(request.destinationAddress().trim());
+            shipment.setTotalUnits(request.totalUnits());
 
-        return toResponse(saved);
+            Shipment saved = repository.save(shipment);
 
-    } catch (Exception e) {
-        System.err.println("ERROR EN UPDATE SHIPMENT");
-        e.printStackTrace();   // <-- imprime el error completo en la consola
-        throw e;
+            System.out.println("Shipment actualizado correctamente");
+
+            return toResponse(saved);
+
+        } catch (Exception e) {
+            System.err.println("ERROR EN UPDATE SHIPMENT");
+            e.printStackTrace();
+            throw e;
+        }
     }
-}
 
 public void deleteShipment(String trackingCode) {
     try {

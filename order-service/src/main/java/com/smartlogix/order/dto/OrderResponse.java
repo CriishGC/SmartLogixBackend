@@ -12,6 +12,8 @@ public record OrderResponse(
         String trackingCode,
         String reason,
         OffsetDateTime createdAt,
+        int pointsEarned,
+        String shippingAddress,
         List<OrderLineResponse> lines
 ) {
 }
