@@ -143,4 +143,12 @@ public class PointsService {
                 benefit.isActive()
         );
     }
+
+    public java.math.BigDecimal applyBenefit(String username, Long benefitId, java.math.BigDecimal currentTotal) {
+        // Lógica para aplicar el beneficio. 
+
+        java.math.BigDecimal discount = new java.math.BigDecimal("0.10");
+        java.math.BigDecimal discountAmount = currentTotal.multiply(discount);
+        return currentTotal.subtract(discountAmount);
+    }
 }
