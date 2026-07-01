@@ -42,8 +42,46 @@ public class PurchaseOrder {
     @Column(nullable = false, length = 30)
     private OrderStatus status;
 
+    /*
+     * Total final que paga el cliente:
+     * subtotal + costo de envío - descuento.
+     */
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal totalAmount;
+
+    /*
+     * Total de productos antes de aplicar descuentos.
+     */
+    @Column(nullable = false, precision = 14, scale = 2)
+    private BigDecimal subtotalAmount = BigDecimal.ZERO;
+
+    /*
+     * Valor normal del envío.
+     * Más adelante se usará para aplicar el beneficio "Envío gratis".
+     */
+    @Column(nullable = false, precision = 14, scale = 2)
+    private BigDecimal shippingCost = BigDecimal.ZERO;
+
+    /*
+     * Monto total descontado por el beneficio seleccionado.
+     */
+    @Column(nullable = false, precision = 14, scale = 2)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    /*
+     * Datos del beneficio aplicado automáticamente en esta venta.
+     */
+    @Column
+    private Long appliedBenefitId;
+
+    @Column(length = 120)
+    private String appliedBenefitName;
+
+    /*
+     * Puntos descontados al usar el beneficio.
+     */
+    @Column(nullable = false)
+    private int pointsRedeemed = 0;
 
     @Column(length = 40)
     private String trackingCode;
@@ -54,14 +92,35 @@ public class PurchaseOrder {
     @Column(nullable = false)
     private OffsetDateTime createdAt;
 
-    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.EAGER)
+    /*
+     * Usuario registrado al que el administrador asigna la venta.
+     */
+    @Column(nullable = false, length = 80)
+    private String customerUsername;
+
+    /*
+     * Puntos ganados por esta venta, calculados sobre totalAmount final.
+     */
+    @Column(nullable = false)
+    private int pointsEarned = 0;
+
+    @OneToMany(
+            mappedBy = "order",
+            cascade = CascadeType.ALL,
+            orphanRemoval = true,
+            fetch = FetchType.EAGER
+    )
     private List<OrderLine> lines = new ArrayList<>();
 
     @PrePersist
     public void beforeInsert() {
         this.createdAt = OffsetDateTime.now();
+
         if (this.orderNumber == null || this.orderNumber.isBlank()) {
-            this.orderNumber = "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            this.orderNumber = "ORD-"
+                    + UUID.randomUUID().toString()
+                            .substring(0, 8)
+                            .toUpperCase();
         }
     }
 
@@ -113,6 +172,54 @@ public class PurchaseOrder {
         this.totalAmount = totalAmount;
     }
 
+    public BigDecimal getSubtotalAmount() {
+        return subtotalAmount;
+    }
+
+    public void setSubtotalAmount(BigDecimal subtotalAmount) {
+        this.subtotalAmount = subtotalAmount;
+    }
+
+    public BigDecimal getShippingCost() {
+        return shippingCost;
+    }
+
+    public void setShippingCost(BigDecimal shippingCost) {
+        this.shippingCost = shippingCost;
+    }
+
+    public BigDecimal getDiscountAmount() {
+        return discountAmount;
+    }
+
+    public void setDiscountAmount(BigDecimal discountAmount) {
+        this.discountAmount = discountAmount;
+    }
+
+    public Long getAppliedBenefitId() {
+        return appliedBenefitId;
+    }
+
+    public void setAppliedBenefitId(Long appliedBenefitId) {
+        this.appliedBenefitId = appliedBenefitId;
+    }
+
+    public String getAppliedBenefitName() {
+        return appliedBenefitName;
+    }
+
+    public void setAppliedBenefitName(String appliedBenefitName) {
+        this.appliedBenefitName = appliedBenefitName;
+    }
+
+    public int getPointsRedeemed() {
+        return pointsRedeemed;
+    }
+
+    public void setPointsRedeemed(int pointsRedeemed) {
+        this.pointsRedeemed = pointsRedeemed;
+    }
+
     public String getTrackingCode() {
         return trackingCode;
     }
@@ -131,6 +238,22 @@ public class PurchaseOrder {
 
     public OffsetDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public String getCustomerUsername() {
+        return customerUsername;
+    }
+
+    public void setCustomerUsername(String customerUsername) {
+        this.customerUsername = customerUsername;
+    }
+
+    public int getPointsEarned() {
+        return pointsEarned;
+    }
+
+    public void setPointsEarned(int pointsEarned) {
+        this.pointsEarned = pointsEarned;
     }
 
     public List<OrderLine> getLines() {
