@@ -7,7 +7,9 @@ import com.smartlogix.inventory.dto.InventoryItemResponse;
 import com.smartlogix.inventory.exception.InventoryNotFoundException;
 import com.smartlogix.inventory.exception.InventoryOperationException;
 import com.smartlogix.inventory.repository.InventoryItemRepository;
+
 import java.util.List;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,6 +35,7 @@ public class InventoryService {
         item.setAvailableQuantity(request.initialQuantity());
         item.setReservedQuantity(0);
         item.setReorderLevel(request.reorderLevel());
+        item.setPrice(request.price()); // Guardar el precio
 
         return toResponse(repository.save(item));
     }
@@ -54,19 +57,23 @@ public class InventoryService {
     public InventoryAvailabilityResponse checkAvailability(String sku, int quantity) {
         InventoryItem item = loadBySku(sku);
         boolean available = item.getAvailableQuantity() >= quantity;
+
         return new InventoryAvailabilityResponse(
                 item.getSku(),
                 quantity,
                 item.getAvailableQuantity(),
-                available
+                available,
+                item.getPrice() // Retornar el precio real
         );
     }
 
     public InventoryItemResponse reserve(String sku, int quantity) {
         InventoryItem item = loadBySku(sku);
+
         if (quantity <= 0) {
             throw new InventoryOperationException("La cantidad debe ser mayor a 0.");
         }
+
         if (item.getAvailableQuantity() < quantity) {
             throw new InventoryOperationException(
                     "Stock insuficiente para SKU " + sku + ". Disponible: " + item.getAvailableQuantity());
@@ -80,9 +87,11 @@ public class InventoryService {
 
     public InventoryItemResponse release(String sku, int quantity) {
         InventoryItem item = loadBySku(sku);
+
         if (quantity <= 0) {
             throw new InventoryOperationException("La cantidad debe ser mayor a 0.");
         }
+
         if (item.getReservedQuantity() < quantity) {
             throw new InventoryOperationException(
                     "No hay suficiente stock reservado para liberar en SKU " + sku);
@@ -96,39 +105,43 @@ public class InventoryService {
 
     public InventoryItemResponse dispatch(String sku, int quantity) {
         InventoryItem item = loadBySku(sku);
+
         if (quantity <= 0) {
             throw new InventoryOperationException("La cantidad debe ser mayor a 0.");
         }
+
         if (item.getReservedQuantity() < quantity) {
             throw new InventoryOperationException(
                     "No hay stock reservado suficiente para despachar SKU " + sku);
         }
 
         item.setReservedQuantity(item.getReservedQuantity() - quantity);
+
         return toResponse(repository.save(item));
     }
+
     public InventoryItemResponse updateItem(String sku, CreateInventoryItemRequest request) {
-    InventoryItem item = loadBySku(sku);
+        InventoryItem item = loadBySku(sku);
+        item.setProductName(request.productName().trim());
+        item.setWarehouseCode(request.warehouseCode().trim().toUpperCase());
+        item.setAvailableQuantity(request.initialQuantity());
+        item.setReorderLevel(request.reorderLevel());
+        item.setPrice(request.price()); // Actualizar precio
 
-    item.setProductName(request.productName().trim());
-    item.setWarehouseCode(request.warehouseCode().trim().toUpperCase());
-    item.setAvailableQuantity(request.initialQuantity());
-    item.setReorderLevel(request.reorderLevel());
-
-    return toResponse(repository.save(item));
-}
-
-public void deleteItem(String sku) {
-    InventoryItem item = loadBySku(sku);
-
-    if (item.getReservedQuantity() > 0) {
-        throw new InventoryOperationException(
-                "No se puede eliminar el producto porque tiene stock reservado."
-        );
+        return toResponse(repository.save(item));
     }
 
-    repository.delete(item);
-}
+    public void deleteItem(String sku) {
+        InventoryItem item = loadBySku(sku);
+
+        if (item.getReservedQuantity() > 0) {
+            throw new InventoryOperationException(
+                    "No se puede eliminar el producto porque tiene stock reservado."
+            );
+        }
+
+        repository.delete(item);
+    }
 
     private InventoryItem loadBySku(String sku) {
         return repository.findBySku(sku.trim().toUpperCase())
@@ -143,6 +156,7 @@ public void deleteItem(String sku) {
                 item.getAvailableQuantity(),
                 item.getReservedQuantity(),
                 item.getReorderLevel(),
+                item.getPrice(),
                 item.getUpdatedAt()
         );
     }

@@ -7,8 +7,13 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 public record OrderLineRequest(
-        @NotBlank String sku,
-        @Min(1) int quantity,
-        @NotNull @DecimalMin("0.01") BigDecimal unitPrice
-) {
-}
+        @NotBlank(message = "El SKU no puede estar vacío") 
+        String sku,
+        
+        @Min(value = 1, message = "La cantidad mínima es 1") 
+        int quantity,
+        
+        @NotNull(message = "El precio unitario es obligatorio") 
+        @DecimalMin(value = "0.0", message = "El precio no puede ser negativo") 
+        BigDecimal unitPrice
+) {}

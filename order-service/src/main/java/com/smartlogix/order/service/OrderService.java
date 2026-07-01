@@ -45,28 +45,13 @@ public class OrderService {
     public OrderResponse createOrder(CreateOrderRequest request, String username) {
         PurchaseOrder order = buildOrder(request);
 
-        /*
-         * Este es el usuario al cual el administrador asigna la venta.
-         * Será el dueño de los puntos y del beneficio seleccionado.
-         */
         String customerAccount = normalizeUsername(request.customerUsername());
-
         order.setCustomerUsername(customerAccount);
-
-        /*
-         * Crea su cuenta de puntos si todavía no existe.
-         */
         pointsService.getOrCreateAccount(customerAccount);
 
-        /*
-         * Guardamos primero para generar orderNumber mediante @PrePersist.
-         * Lo necesitamos para asociar puntos, beneficio y envío.
-         */
-        repository.save(order);
-
-        /*
-         * Paso 1: revisar disponibilidad de todos los productos.
-         */
+        // Paso 1: revisar disponibilidad Y obtener los PRECIOS REALES del inventario
+        BigDecimal realSubtotal = BigDecimal.ZERO;
+        
         for (OrderLine line : order.getLines()) {
             InventoryAvailabilityResponse availability =
                     inventoryClient.checkAvailability(
@@ -80,15 +65,28 @@ public class OrderService {
                         "Inventario no disponible para el producto "
                                 + line.getSku()
                 );
-
+                
+                // Guardamos la orden rechazada
                 repository.save(order);
                 return toResponse(order);
             }
+
+            // SEGURIDAD: Asignamos el precio devuelto por el backend, no el del frontend
+            line.setUnitPrice(availability.price());
+            
+            // Sumamos al subtotal real
+            BigDecimal lineTotal = availability.price().multiply(BigDecimal.valueOf(line.getQuantity()));
+            realSubtotal = realSubtotal.add(lineTotal);
         }
 
-        /*
-         * Paso 2: reservar inventario.
-         */
+        // Actualizamos los montos totales de la orden con los precios reales
+        order.setSubtotalAmount(realSubtotal);
+        order.setTotalAmount(realSubtotal.add(order.getShippingCost()));
+
+        // Guardamos para generar orderNumber mediante @PrePersist con los montos ya corregidos.
+        repository.save(order);
+
+        // Paso 2: reservar inventario.
         List<OrderLine> reservedLines = new ArrayList<>();
 
         for (OrderLine line : order.getLines()) {
@@ -112,29 +110,13 @@ public class OrderService {
 
         order.setStatus(OrderStatus.APPROVED);
 
-        /*
-         * Paso 3: buscar automáticamente si el cliente tiene
-         * un beneficio SELECTED.
-         *
-         * Si tiene puntos suficientes:
-         * - se aplica descuento;
-         * - se descuentan puntos;
-         * - se registra REDEEM;
-         * - el beneficio pasa a APPLIED.
-         *
-         * Si no tiene un beneficio seleccionado, la venta sigue normal.
-         */
+        // Paso 3: aplicar beneficios (descuentos por puntos)
         pointsService.applySelectedBenefitToOrder(
                 customerAccount,
                 order
         );
 
-        /*
-         * Paso 4: otorgar puntos según el total final.
-         *
-         * Si hubo descuento, los puntos se calculan sobre el monto
-         * realmente pagado por el cliente.
-         */
+        // Paso 4: otorgar puntos (lo mantenemos como estaba según indicaste)
         int earnedPoints = pointsService.addPointsForOrder(
                 customerAccount,
                 order.getOrderNumber(),
@@ -143,15 +125,13 @@ public class OrderService {
 
         order.setPointsEarned(earnedPoints);
 
-        /*
-         * Paso 5: solicitar envío.
-         */
+        // Paso 5: solicitar envío.
         ShipmentResponse shipmentResponse = shipmentClient.requestShipment(
                 new ShipmentRequest(
                         order.getOrderNumber(),
                         order.getShippingAddress(),
                         totalUnits(order)
-                )
+                    )
         );
 
         if (shipmentResponse == null
@@ -203,12 +183,6 @@ public class OrderService {
                         "No existe pedido: " + orderNumber
                 ));
 
-        /*
-         * Por ahora bloqueamos cambios en ventas que ya generaron
-         * o usaron puntos. Así evitamos desordenar el saldo del cliente.
-         *
-         * Más adelante se podrá implementar recálculo y reversa de puntos.
-         */
         if (order.getPointsEarned() > 0 || order.getPointsRedeemed() > 0) {
             throw new IllegalStateException(
                     "No se puede modificar una venta que ya generó "
@@ -222,25 +196,35 @@ public class OrderService {
         );
         order.setShippingAddress(request.shippingAddress().trim());
 
-        BigDecimal subtotal = calculateSubtotal(request.lines());
         BigDecimal shippingCost = safeAmount(request.shippingCost());
 
-        order.setSubtotalAmount(subtotal);
         order.setShippingCost(shippingCost);
         order.setDiscountAmount(BigDecimal.ZERO);
-        order.setTotalAmount(subtotal.add(shippingCost));
-
         order.getLines().clear();
+        
+        BigDecimal realSubtotal = BigDecimal.ZERO;
 
         for (OrderLineRequest lineRequest : request.lines()) {
             OrderLine line = new OrderLine();
-
             line.setSku(lineRequest.sku().trim().toUpperCase());
             line.setQuantity(lineRequest.quantity());
-            line.setUnitPrice(lineRequest.unitPrice());
+            
+            // Obtener precio real al actualizar
+            InventoryAvailabilityResponse availability =
+                    inventoryClient.checkAvailability(line.getSku(), line.getQuantity());
+                    
+            if (availability != null && availability.price() != null) {
+                line.setUnitPrice(availability.price());
+            } else {
+                line.setUnitPrice(BigDecimal.ZERO);
+            }
 
+            realSubtotal = realSubtotal.add(line.getUnitPrice().multiply(BigDecimal.valueOf(line.getQuantity())));
             order.addLine(line);
         }
+        
+        order.setSubtotalAmount(realSubtotal);
+        order.setTotalAmount(realSubtotal.add(shippingCost));
 
         return toResponse(repository.save(order));
     }
@@ -280,10 +264,6 @@ public class OrderService {
                         "No existe pedido: " + orderNumber
                 ));
 
-        /*
-         * Evita borrar ventas con movimientos de puntos,
-         * porque aún no implementamos devolución automática.
-         */
         if (order.getPointsEarned() > 0 || order.getPointsRedeemed() > 0) {
             throw new IllegalStateException(
                     "No se puede eliminar una venta que ya generó "
@@ -297,7 +277,6 @@ public class OrderService {
     private PurchaseOrder buildOrder(CreateOrderRequest request) {
         PurchaseOrder order = new PurchaseOrder();
 
-        BigDecimal subtotal = calculateSubtotal(request.lines());
         BigDecimal shippingCost = safeAmount(request.shippingCost());
 
         order.setCustomerName(request.customerName().trim());
@@ -307,33 +286,23 @@ public class OrderService {
         order.setShippingAddress(request.shippingAddress().trim());
         order.setStatus(OrderStatus.PENDING);
 
-        /*
-         * Al crear la venta todavía no sabemos si habrá descuento.
-         * Por eso se inicia en cero.
-         */
-        order.setSubtotalAmount(subtotal);
+        // Inicializamos montos en cero; se calcularán con precios reales luego
+        order.setSubtotalAmount(BigDecimal.ZERO);
         order.setShippingCost(shippingCost);
         order.setDiscountAmount(BigDecimal.ZERO);
-        order.setTotalAmount(subtotal.add(shippingCost));
+        order.setTotalAmount(shippingCost);
 
         for (OrderLineRequest lineRequest : request.lines()) {
             OrderLine line = new OrderLine();
-
             line.setSku(lineRequest.sku().trim().toUpperCase());
             line.setQuantity(lineRequest.quantity());
-            line.setUnitPrice(lineRequest.unitPrice());
-
+            // No confiamos en el unitPrice del request, lo ponemos en 0. 
+            // Se actualizará de forma segura al validar inventario.
+            line.setUnitPrice(BigDecimal.ZERO); 
             order.addLine(line);
         }
 
         return order;
-    }
-
-    private BigDecimal calculateSubtotal(List<OrderLineRequest> lines) {
-        return lines.stream()
-                .map(line -> line.unitPrice()
-                        .multiply(BigDecimal.valueOf(line.quantity())))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private BigDecimal safeAmount(BigDecimal amount) {
