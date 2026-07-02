@@ -1,0 +1,15 @@
+﻿target/
+node_modules/
+dist/
+.idea/
+.vscode/
+*.log
+.env
+.env.*
+credential.txt
+target/
+**/target/
+.idea/
+*.iml
+.env
+.env.*
