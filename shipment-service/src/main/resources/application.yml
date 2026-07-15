@@ -1,0 +1,44 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: shipment-service
+  datasource:
+    url: jdbc:h2:mem:shipmentdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driverClassName: org.h2.Driver
+    username: sa
+    password:
+  h2:
+    console:
+      enabled: false
+      path: /h2-console
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+jwt:
+  secret: ${JWT_SECRET:SmartLogixSuperSecretKeyForJWT2024PlatformMicroservicesArchitecture!!}
+
+maps:
+  warehouse:
+    # Bodega de demostracion en Santiago. Se puede cambiar por variables de entorno.
+    latitude: ${WAREHOUSE_LATITUDE:-33.59855}
+    longitude: ${WAREHOUSE_LONGITUDE:-70.57946}
+  openstreetmap:
+    nominatim-base-url: ${NOMINATIM_BASE_URL:https://nominatim.openstreetmap.org}
+    osrm-base-url: ${OSRM_BASE_URL:https://router.project-osrm.org}
+    # Nominatim exige identificar claramente a la aplicacion.
+    user-agent: ${OSM_USER_AGENT:SmartLogix-Academic/1.0}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
